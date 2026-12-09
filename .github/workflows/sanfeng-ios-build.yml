@@ -1,0 +1,65 @@
+name: Sanfeng unsigned iOS build
+
+on:
+  push:
+    branches: [sanfeng-clc450-v1.1]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sanfeng-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      TDS_BUNDLE_IDENTIFIER: com.hanlinzhou.SameDeviceCarPlayPoC
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Generate project
+        run: python3 Tools/generate_project.py
+      - name: Build unsigned iOS app
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            -derivedDataPath build/source build 2>&1 | tee build/xcodebuild.log
+      - name: Package and validate unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=build/source/Build/Products/Release-iphoneos/TDSCarKit.app
+          test -d "$app"
+          test -f "$app/Info.plist"
+          test -f "$app/TDSCarKit"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist"
+          file "$app/TDSCarKit"
+          mkdir -p build/ipa/Payload
+          ditto "$app" build/ipa/Payload/TDSCarKit.app
+          (cd build/ipa && /usr/bin/zip -qry ../CarWithin-Sanfeng-V1.1-test-unsigned.ipa Payload)
+          unzip -tq build/CarWithin-Sanfeng-V1.1-test-unsigned.ipa
+          shasum -a 256 build/CarWithin-Sanfeng-V1.1-test-unsigned.ipa
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarWithin-Sanfeng-V1.1-test-unsigned
+          path: build/CarWithin-Sanfeng-V1.1-test-unsigned.ipa
+          if-no-files-found: error
+      - name: Upload compiler log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: build/xcodebuild.log
+          if-no-files-found: ignore
