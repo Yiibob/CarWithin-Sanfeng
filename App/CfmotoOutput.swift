@@ -22,6 +22,10 @@ struct CfmotoProfile: Equatable {
     var pxcVariant: PxcConnection.Variant = .standard
     var acknowledgesInstrumentLog = false
     var requiresFreshVideoAfterCodecFailure = false
+    /// Optional in-canvas scaling; the encoded/negotiated output dimensions stay unchanged.
+    var contentScale: CGFloat = 1.0
+    /// CLC profiles opt into the generic PXC retry loop only after real-device validation.
+    var retriesAfterDisconnect = false
     /// 覆盖探测/身份回包里的 packageName（部分亿连车机只认特定包名）。
     var packageOverride: String? = nil
 
@@ -73,6 +77,10 @@ final class CfmotoOutput {
         session?.append(data, keyframe: keyframe)
     }
 
+    func setContentScale(_ scale: CGFloat) {
+        session?.setContentScale(scale)
+    }
+
     func stop() {
         guard let previous = session else { return }
         session = nil
@@ -89,6 +97,8 @@ final class CfmotoOutput {
         let onGiveUp: (() -> Void)?
         let onReconnected: ((String) -> Void)?
         private let lock = NSLock()
+        private let contentScaleLock = NSLock()
+        private var contentScale: CGFloat = 1.0
         private var cancelled = false
         private var acceptingFrames = true
         private var queued = 0
@@ -135,6 +145,7 @@ final class CfmotoOutput {
             self.targetAddress = targetAddress
             self.phone = phone
             self.profile = profile
+            self.contentScale = min(1.0, max(0.5, profile.contentScale))
             self.testPattern = testPattern
             self.encodeWidth = profile.pxcWidth
             self.encodeHeight = profile.pxcHeight
@@ -145,6 +156,21 @@ final class CfmotoOutput {
             self.requestKeyframe = requestKeyframe
             self.onGiveUp = onGiveUp
             self.onReconnected = onReconnected
+        }
+
+        func setContentScale(_ value: CGFloat) {
+            let normalized = min(1.0, max(0.5, value))
+            contentScaleLock.lock()
+            let changed = abs(contentScale - normalized) > 0.001
+            contentScale = normalized
+            contentScaleLock.unlock()
+            guard changed else { return }
+            queue.async { [weak self] in
+                guard let self, self.active else { return }
+                self.lastKeyframe = -.infinity
+                self.requestKeyframe()
+                self.onLog("\(self.profile.label)内容缩放已调整为\(Int((normalized * 100).rounded()))%（输出画布不变）")
+            }
         }
 
         func start() {
@@ -294,7 +320,7 @@ final class CfmotoOutput {
                         }
                     } catch {
                         if active {
-                            if profile.discoversEasyConn && !profile.pxcVariant.respondsToEveryPull && profile.pxcVariant != .easyConnLegacy && profile.pxcVariant != .cfmoto800MTX {
+                            if profile.discoversEasyConn && !profile.pxcVariant.respondsToEveryPull && profile.pxcVariant != .easyConnLegacy && profile.pxcVariant != .cfmoto800MTX && !profile.retriesAfterDisconnect {
                                 onLog("\(profile.label)输出失败：\(error.localizedDescription)")
                                 break
                             }
@@ -619,7 +645,10 @@ final class CfmotoOutput {
 
         private func fittedImage(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
             let width = encodeWidth, height = encodeHeight
-            if CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
+            contentScaleLock.lock()
+            let requestedScale = contentScale
+            contentScaleLock.unlock()
+            if CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height, requestedScale >= 0.999 { return image }
             let buffer: CVPixelBuffer
             if let existing = scaledBuffer, scaledBufferSize == (width, height) {
                 buffer = existing
@@ -636,7 +665,8 @@ final class CfmotoOutput {
             }
             let source = CIImage(cvPixelBuffer: image)
             let fit = min(CGFloat(width) / source.extent.width, CGFloat(height) / source.extent.height)
-            let scale = profile.pxcVariant == .voge250RR ? min(1, fit) : fit
+            let baseScale = profile.pxcVariant == .voge250RR ? min(1, fit) : fit
+            let scale = baseScale * requestedScale
             let scaled = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             let positioned = scaled.transformed(by: CGAffineTransform(
                 translationX: (CGFloat(width) - scaled.extent.width) / 2,

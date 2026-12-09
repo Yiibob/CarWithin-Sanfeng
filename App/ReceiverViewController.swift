@@ -1093,6 +1093,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         pictureInPictureButton.setTitle(CWL("画中画"), for: .normal)
         pictureInPictureButton.setImage(UIImage(systemName: "pip.enter"), for: .normal)
         pictureInPictureButton.addTarget(self, action: #selector(startPictureInPicture), for: .touchUpInside)
+        sanfengCLCZoomButton.configuration = .bordered()
+        sanfengCLCZoomButton.addTarget(self, action: #selector(toggleSanfengCLCZoom), for: .touchUpInside)
+        sanfengCLCZoomButton.isHidden = true
+        updateSanfengCLCZoomButton()
         videoActions.isHidden = true
         fullscreenButton.isHidden = false; pictureInPictureButton.isHidden = false
         videoActions.tag = 8801
@@ -1914,6 +1918,31 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         guard fullscreenContainer != nil, UIDevice.current.userInterfaceIdiom == .pad else { return .all }
         return orientationControl.selectedSegmentIndex == 1 ? .portrait : .landscape
     }
+    private var sanfengCLCScale: CGFloat {
+        let saved = UserDefaults.standard.object(forKey: MotorcycleProfile.sanfengCLCContentScaleKey) as? Double ?? 0.8
+        return CGFloat(min(1.0, max(0.5, saved)))
+    }
+
+    private func updateSanfengCLCZoomButton() {
+        let enabled = outputMode.motorcycleProfile?.isSanfengCLC == true
+        sanfengCLCZoomButton.isHidden = !enabled
+        sanfengCLCZoomButton.setTitle(sanfengCLCScale < 0.9 ? CWL("放大到 100%") : CWL("恢复 80%"), for: .normal)
+        sanfengCLCZoomButton.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal)
+    }
+
+    private func setSanfengCLCScale(_ scale: CGFloat) {
+        guard outputMode.motorcycleProfile?.isSanfengCLC == true else { return }
+        let normalized: CGFloat = scale >= 0.9 ? 1.0 : 0.8
+        UserDefaults.standard.set(Double(normalized), forKey: MotorcycleProfile.sanfengCLCContentScaleKey)
+        if running { receiver.setMotorcyclePXCContentScale(normalized) }
+        updateSanfengCLCZoomButton()
+        log("三风 CLC 内容缩放：\(Int((normalized * 100).rounded()))%（输出画布保持 544×512）")
+    }
+
+    @objc private func toggleSanfengCLCZoom() {
+        setSanfengCLCScale(sanfengCLCScale < 0.9 ? 1.0 : 0.8)
+    }
+
     @objc private func showFullscreen() {
         guard displayedVideo, fullscreenContainer == nil else { return }
         view.endEditing(true)
@@ -3073,7 +3102,7 @@ extension ReceiverViewController {
             (CWL("九号"), [.ninebot43, .ninebot, .ninebotSeven]),
             (CWL("台铃"), [.tailing, .tailingSeven]),
             (CWL("极核"), [.zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .zeehoAE6, .zeehoAE3]),
-            (CWL("春风"), [.cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto675SRR, .cfmoto500SR]),
+            (CWL("春风"), [.cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto675SRR, .cfmoto500SR, .sanfengCLC450]),
             (CWL("首驱"), [.shouqu, .shouqu5, .shouqu5JPEG, .shouqu62]),
             (CWL("本田"), [.ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150]),
             (CWL("赛科龙"), [.zongshenRT150E]),
@@ -3087,7 +3116,8 @@ extension ReceiverViewController {
         ]
         headUnitOutput.groups = brands.map { ChoiceMenu.Group(title: $0.0, indices: $0.1.map(\.menuIndex)) }
 
-        let automaticStartEnabled = UserDefaults.standard.bool(forKey: "experimentalInstrumentAutoStart")
+        let automaticStartEnabled = UserDefaults.standard.object(forKey: "experimentalInstrumentAutoStart") as? Bool
+            ?? (outputMode.motorcycleProfile?.isSanfengCLC == true)
         for control in [instrumentAutoStartSwitch, connectionAutoStartSwitch] {
             control.isOn = automaticStartEnabled
             control.addTarget(self, action: #selector(instrumentAutoStartChanged(_:)), for: .valueChanged)
@@ -3480,6 +3510,13 @@ extension ReceiverViewController {
         saveMotorcycleAddress()
         motorcycleScanGeneration += 1; motorcycleScanner?.stop(); motorcycleScanner = nil
         loadMotorcycleAddress()
+        if outputMode.motorcycleProfile?.isSanfengCLC == true,
+           UserDefaults.standard.object(forKey: "experimentalInstrumentAutoStart") == nil {
+            instrumentAutoStartSwitch.setOn(true, animated: false)
+            connectionAutoStartSwitch.setOn(true, animated: false)
+            instrumentAutoStartChanged(instrumentAutoStartSwitch)
+        }
+        updateSanfengCLCZoomButton()
         if outputMode.isZXMoto {
             loadZXMotoSettings()
             updateZxMotoStatus(CWL("已选择 {1}", [outputMode.title]))
@@ -3488,6 +3525,8 @@ extension ReceiverViewController {
         refreshNetworkSummary()
         refreshVideoOutputSummary()
         updateVideoAspect()
+        updateSanfengCLCZoomButton()
+        ensureInstrumentAutoStartTimer()
         reloadVisibleSettings()
     }
     @objc private func audioSettingChanged() {
@@ -4692,6 +4731,13 @@ extension ReceiverViewController {
                 return [SettingsSection(name, footer: CWL("先打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi，再启动 CarPlay。"), rows)]
             }
             return [SettingsSection(name, footer: CWL("先在 CarWithin 点“启动本机 CarPlay”。若仪表没出画，保持 CarWithin 运行，再去极核 APP 打开仪表投屏导航。仪表出画后立刻切回或划掉极核 APP。声音由 iPhone 或蓝牙输出。"), rows)]
+        case .sanfengCLC450:
+            return [SettingsSection(headUnitOutput.selectedTitle,
+                footer: CWL("三风专属档：原始输出画布固定为 544×512。加入仪表 Wi-Fi 后手动打开 CarWithin；若开启仪表自动启动，App 会在前台自动探测并尝试连接。车把上/下/SET 的 PXC 输入事件仍需实车日志确认。"), [
+                    .info(CWL("原始输出画布"), "544×512 · H.264 · 30 FPS"),
+                    .field(CWL("仪表 IP 地址"), motorcycleAddressField, placeholder: "留空自动取网关"),
+                    .note(motorcycleStatus)
+                ])]
         case .cfmoto5, .cfmoto62:
             return [SettingsSection(headUnitOutput.selectedTitle, footer: "iPhone 加入春风仪表 Wi-Fi 并开启仪表投屏，TCP 10920/10921/10922，探测 10930。留空 IP 时尝试同网段 .1，失败请填写实际仪表 IP。", [
                 .field(CWL("仪表 IP 地址"), cfmotoAddressField, placeholder: "留空尝试 .1"),

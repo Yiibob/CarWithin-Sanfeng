@@ -563,8 +563,11 @@ final class PxcConnection: @unchecked Sendable {
         case 0x107a0 where variant == .ufr150vvl, 0x10630 where variant == .ufr150vvl:
             try reply(socket, request, payload: Data())
         default:
+            let payloadPreview = dashboard.contains("CLC450")
+                ? request.payload.prefix(16).map { String(format: "%02X", $0) }.joined(separator: " ") : ""
+            let payloadSuffix = payloadPreview.isEmpty ? "" : " 数据=\(payloadPreview)"
             log(String(format: "\(dashboard) 控制通道未命名命令 0x%08x（%d 字节）",
-                       request.command, request.payload.count))
+                       request.command, request.payload.count) + payloadSuffix)
             if (variant == .ns125la || variant == .ns150gx25 || variant == .qj600RS || variant == .yilianTravel || variant == .cfmoto800MTX), Self.needsGenericAck(request.command) {
                 try reply(socket, request, payload: Data())
                 log(String(format: "\(dashboard) → 已回 0x%08x", request.command &+ 1))
