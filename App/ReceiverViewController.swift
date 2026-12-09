@@ -451,6 +451,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             case .cfmoto800MT: return .cfmoto800MT
             case .cfmoto800MTX: return .cfmoto800MTX
             case .cfmoto675SRR: return .cfmoto675SRR
+            case .sanfengCLC450: return .sanfengCLC450
             case .benelli552X2024: return .benelli552X2024
             case .benelli552X2024Test2: return .benelli552X2024Test2
             case .benelli552X2025: return .benelli552X2025
@@ -588,6 +589,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     /// The session survives backgrounding through PiP or the silent keep-alive audio.
     private var canRunInBackground: Bool { keepAlive.isRunning || pictureInPicture.canKeepSessionInBackground }
     private let fullscreenButton = UIButton(type: .system)
+    private let sanfengCLCZoomButton = UIButton(type: .system)
     private let videoActions = UIStackView()
     private let passwordStatus = StatusLabel()
     private var videoHeight: NSLayoutConstraint!
@@ -1085,6 +1087,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         stack.addArrangedSubview(inlineVideoContainer)
         videoActions.addArrangedSubview(fullscreenButton)
         videoActions.addArrangedSubview(pictureInPictureButton)
+        videoActions.addArrangedSubview(sanfengCLCZoomButton)
         videoActions.axis = .horizontal; videoActions.distribution = .fillEqually; videoActions.spacing = 10
         fullscreenButton.configuration = .borderedProminent()
         fullscreenButton.setTitle(CWL("全屏显示"), for: .normal)
