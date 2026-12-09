@@ -1481,9 +1481,16 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         if let profile = outputMode.motorcycleProfile {
             let baseIcon = ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM
             // 800MT-X 为 7 寸竖屏，将横屏语义的图标宽度按比例折算为竖屏物理宽，避免 CarPlay 按 15 寸竖屏缩小图标与字号。
-            let icon = profile == .cfmoto800MTX
-                ? max(100, min(400, Int((Double(baseIcon) * Double(profile.width) / Double(profile.height)).rounded())))
-                : baseIcon
+            let icon: Int
+            if profile.isSanfengCLC {
+                // 80% = unchanged physical size; 100% requests larger native CarPlay UI.
+                // Keep pixel dimensions, safe area and output compositor unchanged.
+                icon = max(100, min(400, Int((CGFloat(baseIcon) / MotorcycleProfile.sanfengCLCSavedScale).rounded())))
+            } else if profile == .cfmoto800MTX {
+                icon = max(100, min(400, Int((Double(baseIcon) * Double(profile.width) / Double(profile.height)).rounded())))
+            } else {
+                icon = baseIcon
+            }
             return DisplayPlan(width: profile.width, height: profile.height, fps: 30, codec: .h264, iconWidthMM: icon)
         }
         if let cfmoto = cfmotoProfile {
@@ -1929,17 +1936,20 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private func updateSanfengCLCZoomButton() {
         let enabled = outputMode.motorcycleProfile?.isSanfengCLC == true
         sanfengCLCZoomButton.isHidden = !enabled
-        sanfengCLCZoomButton.setTitle(sanfengCLCScale < 1.125 ? CWL("放大 25%") : CWL("恢复原尺寸"), for: .normal)
+        sanfengCLCZoomButton.setTitle(sanfengCLCScale < 1.125 ? CWL("内容缩放 100%") : CWL("内容缩放 80%"), for: .normal)
         sanfengCLCZoomButton.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal)
     }
 
     private func setSanfengCLCScale(_ scale: CGFloat) {
         guard outputMode.motorcycleProfile?.isSanfengCLC == true else { return }
         let normalized = scale >= 1.125 ? MotorcycleProfile.sanfengCLCEnlargedScale : MotorcycleProfile.sanfengCLCNormalScale
+        guard normalized != sanfengCLCScale else { return }
         UserDefaults.standard.set(Double(normalized), forKey: MotorcycleProfile.sanfengCLCContentScaleKey)
-        if running { receiver.setMotorcyclePXCContentScale(normalized) }
         updateSanfengCLCZoomButton()
-        log("三风 CLC 内容缩放：\(Int((normalized * 100).rounded()))%（输出画布保持 544×512）")
+        reloadVisibleSettings()
+        log("三风 CLC 内容缩放：\(Int((normalized * 80).rounded()))%（输出画布保持 544×512）")
+        // The native display metrics are negotiated at CarPlay session start.
+        if running { restartCarPlay(reason: CWL("应用 CarPlay 内容缩放")) }
     }
 
     @objc private func toggleSanfengCLCZoom() {
@@ -3812,9 +3822,17 @@ extension ReceiverViewController {
     fileprivate func displayPage() -> SettingsPageController {
         page(CWL("画面")) { [unowned self] in
             if let profile = outputMode.motorcycleProfile {
-                return [SettingsSection(profile.title, footer: profile.instructions, [.info(CWL("仪表画面"), profile.detail)]),
+                var sections = [SettingsSection(profile.title, footer: profile.instructions, [.info(CWL("仪表画面"), profile.detail)]),
                     viewAreaSection(),
                     SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])]
+                if profile.isSanfengCLC {
+                    sections.insert(SettingsSection(footer: CWL("80% 为原尺寸，100% 请求更大的 CarPlay 原生界面。保持输出画布和显示区域，切换时需重新建立 CarPlay 会话。请停车后操作。"), [
+                        .action(CWL("内容缩放"), icon: ("text.magnifyingglass", .systemBlue), detail: { [unowned self] in
+                            "\(Int((self.sanfengCLCScale * 80).rounded()))%"
+                        }) { [unowned self] in self.toggleSanfengCLCZoom() }
+                    ]), at: 1)
+                }
+                return sections
             }
             if let cfmoto = cfmotoProfile {
                 let name = outputMode == .cfmoto5 ? CWL("春风 5 寸") : CWL("春风 6.2 寸")

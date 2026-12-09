@@ -12,8 +12,8 @@ enum MotorcycleProfile: String, CaseIterable {
     case benelli552X2024, benelli552X2024Test2, benelli552X2025, benelli552X2026
     case zontes150D, sanfengCLC450
 
-    // A new key deliberately discards the old 0.8 shrink preference.
-    static let sanfengCLCContentScaleKey = "sanfengCLCZoomScaleV2"
+    // Separate native CarPlay UI zoom from the old video-scaling preferences.
+    static let sanfengCLCContentScaleKey = "sanfengCLCNativeContentScaleV3"
     static let sanfengCLCNormalScale: CGFloat = 1.0
     static let sanfengCLCEnlargedScale: CGFloat = 1.25
     static var sanfengCLCSavedScale: CGFloat {
@@ -194,9 +194,8 @@ enum MotorcycleProfile: String, CaseIterable {
     }
     var pxcProfile: CfmotoProfile {
         if self == .sanfengCLC450 {
-            let scale = Self.sanfengCLCSavedScale
             return .init(width: width, height: height, fps: 30, bitrate: 3_500_000,
-                         label: title, discoversEasyConn: true, contentScale: scale,
+                         label: title, discoversEasyConn: true,
                          retriesAfterDisconnect: true)
         }
         if self == .zontes150D {

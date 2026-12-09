@@ -558,10 +558,6 @@ final class NativeReceiver {
         }
     }
 
-    func setMotorcyclePXCContentScale(_ scale: CGFloat) {
-        queue.async { [weak self] in self?.motorcyclePXC.setContentScale(scale) }
-    }
-
     func press(_ control: CarPlayControl) {
         queue.async { [weak self] in self?.pressOnQueue(control) }
     }
