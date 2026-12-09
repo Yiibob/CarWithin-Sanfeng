@@ -145,7 +145,7 @@ final class CfmotoOutput {
             self.targetAddress = targetAddress
             self.phone = phone
             self.profile = profile
-            self.contentScale = min(1.0, max(0.5, profile.contentScale))
+            self.contentScale = min(1.25, max(1.0, profile.contentScale))
             self.testPattern = testPattern
             self.encodeWidth = profile.pxcWidth
             self.encodeHeight = profile.pxcHeight
@@ -159,7 +159,7 @@ final class CfmotoOutput {
         }
 
         func setContentScale(_ value: CGFloat) {
-            let normalized = min(1.0, max(0.5, value))
+            let normalized = min(1.25, max(1.0, value))
             contentScaleLock.lock()
             let changed = abs(contentScale - normalized) > 0.001
             contentScale = normalized
@@ -648,7 +648,7 @@ final class CfmotoOutput {
             contentScaleLock.lock()
             let requestedScale = contentScale
             contentScaleLock.unlock()
-            if CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height, requestedScale >= 0.999 { return image }
+            if CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height, abs(requestedScale - 1.0) < 0.001 { return image }
             let buffer: CVPixelBuffer
             if let existing = scaledBuffer, scaledBufferSize == (width, height) {
                 buffer = existing

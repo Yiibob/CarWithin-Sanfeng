@@ -1923,20 +1923,19 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         return orientationControl.selectedSegmentIndex == 1 ? .portrait : .landscape
     }
     private var sanfengCLCScale: CGFloat {
-        let saved = UserDefaults.standard.object(forKey: MotorcycleProfile.sanfengCLCContentScaleKey) as? Double ?? 0.8
-        return CGFloat(min(1.0, max(0.5, saved)))
+        MotorcycleProfile.sanfengCLCSavedScale
     }
 
     private func updateSanfengCLCZoomButton() {
         let enabled = outputMode.motorcycleProfile?.isSanfengCLC == true
         sanfengCLCZoomButton.isHidden = !enabled
-        sanfengCLCZoomButton.setTitle(sanfengCLCScale < 0.9 ? CWL("放大到 100%") : CWL("恢复 80%"), for: .normal)
+        sanfengCLCZoomButton.setTitle(sanfengCLCScale < 1.125 ? CWL("放大 25%") : CWL("恢复原尺寸"), for: .normal)
         sanfengCLCZoomButton.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal)
     }
 
     private func setSanfengCLCScale(_ scale: CGFloat) {
         guard outputMode.motorcycleProfile?.isSanfengCLC == true else { return }
-        let normalized: CGFloat = scale >= 0.9 ? 1.0 : 0.8
+        let normalized = scale >= 1.125 ? MotorcycleProfile.sanfengCLCEnlargedScale : MotorcycleProfile.sanfengCLCNormalScale
         UserDefaults.standard.set(Double(normalized), forKey: MotorcycleProfile.sanfengCLCContentScaleKey)
         if running { receiver.setMotorcyclePXCContentScale(normalized) }
         updateSanfengCLCZoomButton()
@@ -1944,7 +1943,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     @objc private func toggleSanfengCLCZoom() {
-        setSanfengCLCScale(sanfengCLCScale < 0.9 ? 1.0 : 0.8)
+        setSanfengCLCScale(sanfengCLCScale < 1.125 ? MotorcycleProfile.sanfengCLCEnlargedScale : MotorcycleProfile.sanfengCLCNormalScale)
     }
 
     @objc private func showFullscreen() {

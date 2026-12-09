@@ -12,7 +12,14 @@ enum MotorcycleProfile: String, CaseIterable {
     case benelli552X2024, benelli552X2024Test2, benelli552X2025, benelli552X2026
     case zontes150D, sanfengCLC450
 
-    static let sanfengCLCContentScaleKey = "sanfengCLCContentScale"
+    // A new key deliberately discards the old 0.8 shrink preference.
+    static let sanfengCLCContentScaleKey = "sanfengCLCZoomScaleV2"
+    static let sanfengCLCNormalScale: CGFloat = 1.0
+    static let sanfengCLCEnlargedScale: CGFloat = 1.25
+    static var sanfengCLCSavedScale: CGFloat {
+        let stored = UserDefaults.standard.double(forKey: sanfengCLCContentScaleKey)
+        return stored >= 1.125 ? sanfengCLCEnlargedScale : sanfengCLCNormalScale
+    }
     var isSanfengCLC: Bool { self == .sanfengCLC450 }
 
     enum Transport { case easyConn, yunmo, thinkerRide, shouqu, erya, kove24, kove450RRH264, kove800XEY }
@@ -187,8 +194,7 @@ enum MotorcycleProfile: String, CaseIterable {
     }
     var pxcProfile: CfmotoProfile {
         if self == .sanfengCLC450 {
-            let saved = UserDefaults.standard.object(forKey: Self.sanfengCLCContentScaleKey) as? Double ?? 0.8
-            let scale = CGFloat(min(1.0, max(0.5, saved)))
+            let scale = Self.sanfengCLCSavedScale
             return .init(width: width, height: height, fps: 30, bitrate: 3_500_000,
                          label: title, discoversEasyConn: true, contentScale: scale,
                          retriesAfterDisconnect: true)
