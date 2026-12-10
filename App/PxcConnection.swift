@@ -655,7 +655,7 @@ final class PxcConnection: @unchecked Sendable {
             "encryptedHUID": signature.base64EncodedString(),
             "bluetoothName": "CarWithin",
             "supportH264IFrame": true,
-            "supportFunction": variant == .cfmoto800MTX ? 128 : (variant == .ns125la ? supportFunction : 0),
+            "supportFunction": variant == .cfmoto800MTX ? 128 : ((variant == .ns125la || variant == .sanfengCLC) ? supportFunction : 0),
             "appVersionFingerPrint": variant == .ns125la ? "1.0.0" : "carwithin"
         ]
         if variant == .cfmoto800MTX { replyObject["supportSyncCorrectTime"] = false }
@@ -676,6 +676,11 @@ final class PxcConnection: @unchecked Sendable {
             log("\(dashboard) 已回应仪表身份请求")
         } else {
             log("\(dashboard) 仪表型号=\(name) HUID=\(huid) channel=\(channel) flavor=\(flavor)，已回应本机 RSA 身份")
+            if variant == .sanfengCLC {
+                let supportHID = (object["supportHID"] as? NSNumber)?.boolValue ?? false
+                let supportScreenTouch = (object["supportScreenTouch"] as? NSNumber)?.boolValue ?? false
+                log("\(dashboard) 仪表输入能力：supportFunction=\(supportFunction)，supportHID=\(supportHID)，supportScreenTouch=\(supportScreenTouch)")
+            }
         }
     }
 
@@ -814,6 +819,19 @@ final class PxcConnection: @unchecked Sendable {
             pendingFrameRequests = variant.respondsToEveryPull ? pendingFrameRequests + 1 : 1
             condition.broadcast()
             condition.unlock()
+        case 0x20 where onInput != nil:
+            if let button = ZeehoInputParsing.parseButton(request.payload) {
+                log(String(format: "\(dashboard) 媒体通道车把按键 %@（0x%04X），事件 %@",
+                           ZeehoButtonCode.name(button.code), button.code,
+                           ZeehoKeyEventType.name(button.type)))
+                onInput?(.button(code: button.code, type: button.type))
+            } else if let touch = ZeehoInputParsing.parseTouch(request.payload) {
+                log("\(dashboard) 媒体通道触摸 x=\(touch.x) y=\(touch.y) slot=\(touch.slot) down=\(touch.down)")
+                onInput?(.touch(x: touch.x, y: touch.y, slot: touch.slot, down: touch.down))
+            } else {
+                let preview = request.payload.prefix(32).map { String(format: "%02X", $0) }.joined(separator: " ")
+                log("\(dashboard) 媒体通道输入 0x20 无法解析（\(request.payload.count) 字节） 数据=\(preview)")
+            }
         default:
             log(String(format: "\(dashboard) 媒体通道 TCP%d 未命名命令 %d（%d 字节）",
                        Int(port), Int(request.command), request.payload.count))
