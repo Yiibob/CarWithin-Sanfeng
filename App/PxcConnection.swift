@@ -38,6 +38,7 @@ final class PxcConnection: @unchecked Sendable {
         static let nightMode: UInt32 = 0x10200
         static let phoneCapabilities: UInt32 = 0x10040
         static let querySpeed: UInt32 = 0x10690
+        static let buttonInput: UInt32 = 0x10350
         static let channelAuth: UInt32 = 0x103b0
         static let checkSN: UInt32 = 0x103e0
         static let serialResult: UInt32 = 0x201c0
@@ -79,6 +80,7 @@ final class PxcConnection: @unchecked Sendable {
     private let dashboard: String
     private let identityProvider: () throws -> TailingIdentity
     private let log: (String) -> Void
+    private let onInput: ((ZeehoInputEvent) -> Void)?
     private let heartbeatInterval: TimeInterval
 
     private let condition = NSCondition()
@@ -116,6 +118,7 @@ final class PxcConnection: @unchecked Sendable {
          acknowledgesInstrumentLog: Bool = false,
          packageOverride: String? = nil,
          heartbeatInterval: TimeInterval = 2.0,
+         onInput: ((ZeehoInputEvent) -> Void)? = nil,
          log: @escaping (String) -> Void) {
         self.heartbeatInterval = heartbeatInterval
         self.packageOverride = packageOverride
@@ -127,6 +130,7 @@ final class PxcConnection: @unchecked Sendable {
         self.phone = phone
         self.dashboard = dashboard
         self.identityProvider = identityProvider
+        self.onInput = onInput
         self.log = log
         #if canImport(OpenCfMotoCore)
         if variant == .easyConnLegacy {
@@ -560,6 +564,18 @@ final class PxcConnection: @unchecked Sendable {
         case Command.instrumentLog where acknowledgesInstrumentLog:
             try socket.write(TailingProtocol.control(request.command &+ 1, identifier: request.identifier))
             log("\(dashboard) 已确认仪表运行日志（0x00010781）")
+        case Command.buttonInput where onInput != nil:
+            if let button = ZeehoInputParsing.parseButton(request.payload) {
+                log(String(format: "\(dashboard) 车把按键 %@（0x%04X），事件 %@",
+                           ZeehoButtonCode.name(button.code), button.code,
+                           ZeehoKeyEventType.name(button.type)))
+                onInput?(.button(code: button.code, type: button.type))
+            } else {
+                let preview = request.payload.prefix(24).map { String(format: "%02X", $0) }.joined(separator: " ")
+                log("\(dashboard) 车把按键 0x10350 无法解析（\(request.payload.count) 字节）\(preview.isEmpty ? "" : " 数据=\(preview)")")
+            }
+            // EasyConn expects an empty 0x10351 acknowledgement or it may resend the key event.
+            try reply(socket, request, payload: Data())
         case 0x107a0 where variant == .ufr150vvl, 0x10630 where variant == .ufr150vvl:
             try reply(socket, request, payload: Data())
         default:
@@ -981,3 +997,4 @@ final class PxcConnection: @unchecked Sendable {
         sockets.forEach { $0.close() }
     }
 }
+

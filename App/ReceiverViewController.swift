@@ -4754,7 +4754,7 @@ extension ReceiverViewController {
             return [SettingsSection(name, footer: CWL("先在 CarWithin 点“启动本机 CarPlay”。若仪表没出画，保持 CarWithin 运行，再去极核 APP 打开仪表投屏导航。仪表出画后立刻切回或划掉极核 APP。声音由 iPhone 或蓝牙输出。"), rows)]
         case .sanfengCLC450:
             return [SettingsSection(headUnitOutput.selectedTitle,
-                footer: CWL("三风专属档：原始输出画布固定为 544×512。加入仪表 Wi-Fi 后手动打开 CarWithin；若开启仪表自动启动，App 会在前台自动探测并尝试连接。车把上/下/SET 的 PXC 输入事件仍需实车日志确认。"), [
+                footer: CWL("三风专属档：原始输出画布固定为 544×512。加入仪表 Wi-Fi 后手动打开 CarWithin；若开启仪表自动启动，App 会在前台自动探测并尝试连接。车把上/下/SET 映射为上一项/下一项/选择，SET 长按映射 Siri；具体仪表按键码仍需实车日志确认。"), [
                     .info(CWL("原始输出画布"), "544×512 · H.264 · 30 FPS"),
                     .field(CWL("仪表 IP 地址"), motorcycleAddressField, placeholder: "留空自动取网关"),
                     .note(motorcycleStatus)
@@ -5483,3 +5483,4 @@ private final class InstrumentQRScannerViewController: UIViewController, DataSca
     }
 }
 #endif
+
