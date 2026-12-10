@@ -9,15 +9,15 @@ import Foundation
 /// 4. 10921 上仪表下发采集配置与开流请求，10920 上仪表用 114 逐帧"拉"裸 H.264。
 final class PxcConnection: @unchecked Sendable {
     enum Variant: Equatable {
-        case standard, ns150la, ns125la, ns150gx25, yilianTravel, qj600RS, ufr150vvl, easyConnLegacy, zontes150D, cfmoto800MTX, voge250RR
+        case standard, sanfengCLC, ns150la, ns125la, ns150gx25, yilianTravel, qj600RS, ufr150vvl, easyConnLegacy, zontes150D, cfmoto800MTX, voge250RR
 
         var packageName: String? { self == .ns125la || usesWakeProbe ? "com.sundirohonda.app" : nil }
         var reverseMediaPorts: (media: UInt16, video: UInt16) { self == .zontes150D ? (10711, 10710) : (10921, 10920) }
         var skipsEasyConnDiscovery: Bool { self == .ns150la || self == .ns150gx25 || self == .zontes150D || self == .cfmoto800MTX }
         var usesWakeProbe: Bool { self == .ns150la || self == .ns150gx25 }
         var respondsToEveryPull: Bool { self == .ns150la || self == .ns150gx25 || self == .zontes150D || self == .voge250RR }
-        /// CRCP 竖屏仪表自己不发控制心跳，10922 的任一通道静默约 7 秒就会被仪表复位。
-        var sendsControlHeartbeat: Bool { self == .cfmoto800MTX }
+        /// CRCP 竖屏与三风 CLC 仪表要求手机主动保活；10922 静默约 7 秒会连同视频通道一起被复位。
+        var sendsControlHeartbeat: Bool { self == .cfmoto800MTX || self == .sanfengCLC }
     }
 
     struct MediaSize: Equatable {
@@ -203,7 +203,7 @@ final class PxcConnection: @unchecked Sendable {
         let requestedExtension = body.count >= 30 ? body[body.startIndex + 29] : 0
         let extensionFlag: UInt8?
         switch variant {
-        case .easyConnLegacy, .standard, .qj600RS, .ns150gx25, .ufr150vvl, .cfmoto800MTX, .voge250RR: extensionFlag = requestedExtension
+        case .easyConnLegacy, .standard, .sanfengCLC, .qj600RS, .ns150gx25, .ufr150vvl, .cfmoto800MTX, .voge250RR: extensionFlag = requestedExtension
         case .yilianTravel, .zontes150D: extensionFlag = nil
         case .ns150la: extensionFlag = nil
         case .ns125la: extensionFlag = requestedExtension == 0 ? nil : requestedExtension
@@ -215,7 +215,7 @@ final class PxcConnection: @unchecked Sendable {
             : MediaSize(width: width & ~1, height: evenHeight, fps: fps)
         let replyEncoder: UInt32
         switch variant {
-        case .easyConnLegacy, .standard, .qj600RS, .ns150gx25, .ufr150vvl, .cfmoto800MTX: replyEncoder = encoder == 0 ? 2 : encoder
+        case .easyConnLegacy, .standard, .sanfengCLC, .qj600RS, .ns150gx25, .ufr150vvl, .cfmoto800MTX: replyEncoder = encoder == 0 ? 2 : encoder
         case .ns150la, .ns125la: replyEncoder = 3
         case .zontes150D: replyEncoder = 2
         case .yilianTravel: replyEncoder = 0
@@ -542,7 +542,7 @@ final class PxcConnection: @unchecked Sendable {
             ]))
         case Command.syncTime where variant == .cfmoto800MTX:
             try travelClockReply(socket, request)
-        case Command.queryTime where variant == .ns125la || variant == .cfmoto800MTX || variant == .voge250RR:
+        case Command.queryTime where variant == .ns125la || variant == .cfmoto800MTX || variant == .voge250RR || variant == .sanfengCLC:
             log("\(dashboard) 仪表请求同步时间")
             try reply(socket, request, payload: try Self.queryTimeReply())
         case Command.heartbeat &+ 1 where variant == .voge250RR: break
@@ -584,7 +584,7 @@ final class PxcConnection: @unchecked Sendable {
             let payloadSuffix = payloadPreview.isEmpty ? "" : " 数据=\(payloadPreview)"
             log(String(format: "\(dashboard) 控制通道未命名命令 0x%08x（%d 字节）",
                        request.command, request.payload.count) + payloadSuffix)
-            if (variant == .ns125la || variant == .ns150gx25 || variant == .qj600RS || variant == .yilianTravel || variant == .cfmoto800MTX), Self.needsGenericAck(request.command) {
+            if (variant == .ns125la || variant == .ns150gx25 || variant == .qj600RS || variant == .yilianTravel || variant == .cfmoto800MTX || variant == .sanfengCLC), Self.needsGenericAck(request.command) {
                 try reply(socket, request, payload: Data())
                 log(String(format: "\(dashboard) → 已回 0x%08x", request.command &+ 1))
             }
