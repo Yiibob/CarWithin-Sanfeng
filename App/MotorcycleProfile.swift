@@ -196,6 +196,7 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .sanfengCLC450 {
             return .init(width: width, height: height, fps: 30, bitrate: 3_500_000,
                          label: title, discoversEasyConn: true,
+                         pxcVariant: .sanfengCLC,
                          retriesAfterDisconnect: true)
         }
         if self == .zontes150D {
@@ -265,3 +266,4 @@ enum MotorcycleProfile: String, CaseIterable {
                      label: title, discoversEasyConn: true, pxcVariant: variant)
     }
 }
+
