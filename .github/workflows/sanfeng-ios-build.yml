@@ -18,12 +18,31 @@ jobs:
     timeout-minutes: 45
     env:
       TDS_BUNDLE_IDENTIFIER: com.hanlinzhou.SameDeviceCarPlayPoC
+      UPSTREAM_IDENTITY_IPA: https://github.com/xmz28/CarWithin/releases/download/v1.1.1/CarWithin-1.1.1-unsigned.ipa
+      UPSTREAM_IDENTITY_IPA_SHA256: 591bcf81f9aaee98920cb96bc325632df0df5ecb35ae5fd1552a772428bd4ee3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Show Xcode version
         run: xcodebuild -version
+      - name: Stage MFi identity from the upstream release
+        shell: bash
+        run: |
+          set -euo pipefail
+          identity_ipa="$RUNNER_TEMP/CarWithin-upstream-identity.ipa"
+          identity_dir="$RUNNER_TEMP/CarWithin-upstream-identity"
+          curl --fail --location --retry 3 --silent --show-error \
+            "$UPSTREAM_IDENTITY_IPA" --output "$identity_ipa"
+          echo "$UPSTREAM_IDENTITY_IPA_SHA256  $identity_ipa" | shasum -a 256 --check
+          mkdir -p "$identity_dir" App/BundledIdentity
+          unzip -q "$identity_ipa" -d "$identity_dir"
+          upstream_app="$(find "$identity_dir/Payload" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          test -n "$upstream_app"
+          for file in certificate.p7b leaf.cer private.x963; do
+            test -s "$upstream_app/$file"
+            install -m 600 "$upstream_app/$file" "App/BundledIdentity/$file"
+          done
       - name: Generate project
         run: python3 Tools/generate_project.py
       - name: Build unsigned iOS app
@@ -43,6 +62,9 @@ jobs:
           test -d "$app"
           test -f "$app/Info.plist"
           test -f "$app/TDSCarKit"
+          test -s "$app/certificate.p7b"
+          test -s "$app/leaf.cer"
+          test -s "$app/private.x963"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist"
           file "$app/TDSCarKit"
           mkdir -p build/ipa/Payload
