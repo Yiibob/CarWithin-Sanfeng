@@ -1358,8 +1358,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
         sameDevice.onLog = { [weak self] in self?.log($0) }
         sameDevice.onFinished = { [weak self] message in
-            self?.stop()
-            self?.statusLabel.text = message
+            guard let self else { return }
+            if self.running, !self.displayedVideo, self.modeControl.selectedSegmentIndex == 1,
+               self.autoRestarts < 2, UIApplication.shared.applicationState == .active {
+                self.requestRestart(reason: CWL("本机 CarPlay 启动未完成：{1}", [String(describing: message)]))
+            } else {
+                self.stop()
+                self.statusLabel.text = message
+            }
         }
         #if DEBUG
         // Clears screens recorded by automated tests with a simulated browser.
@@ -5483,4 +5489,3 @@ private final class InstrumentQRScannerViewController: UIViewController, DataSca
     }
 }
 #endif
-
