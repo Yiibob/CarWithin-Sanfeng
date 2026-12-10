@@ -280,14 +280,25 @@ final class NativeReceiver {
                                 self.fail("春风 800MT-X 仪表持续连接失败超过 3 分钟，已停止 CarPlay")
                             }
                         }
+                    } else if profile.isSanfengCLC {
+                        onGiveUp = { [weak self] in
+                            self?.queue.async { [weak self] in
+                                guard let self, self.generation == generation else { return }
+                                self.fail("三风 CLC450 / 550CLC 仪表持续连接失败超过 3 分钟，已停止 CarPlay")
+                            }
+                        }
                     } else {
                         onGiveUp = nil
                     }
-                    let onReconnected: ((String) -> Void)? = profile == .cfmoto800MTX
+                    let onReconnected: ((String) -> Void)? = (profile == .cfmoto800MTX || profile.isSanfengCLC)
                         ? { [weak self] address in self?.watchVideoAfterReconnect(.cfmoto, address: address, run: generation) }
                         : nil
                     self.motorcyclePXC.start(localAddress: configuration.address, targetAddress: address, phone: phone,
-                        profile: profile.pxcProfile, onState: state, onLog: log, requestKeyframe: keyframe,
+                        profile: profile.pxcProfile, onState: state, onLog: log,
+                        onInput: profile.isSanfengCLC ? { [weak self, token = self.generation] event in
+                            self?.handleInstrumentInput(event, generation: token, source: "三风仪表")
+                        } : nil,
+                        requestKeyframe: keyframe,
                         onGiveUp: onGiveUp, onReconnected: onReconnected)
                 } else if profile.transport == .kove450RRH264 {
                     // Connect this push sender only when an authenticated video source exists.
@@ -528,6 +539,10 @@ final class NativeReceiver {
     private var zeehoConfirmHeld = false
 
     private func handleZeehoInput(_ event: ZeehoInputEvent, generation: UUID) {
+        handleInstrumentInput(event, generation: generation, source: "极核仪表")
+    }
+
+    private func handleInstrumentInput(_ event: ZeehoInputEvent, generation: UUID, source: String) {
         queue.async { [weak self] in
             guard let self, self.generation == generation, self.activeMedia != nil,
                   case let .button(code, type) = event else { return }
@@ -546,7 +561,7 @@ final class NativeReceiver {
                 control = .siri
             default: return
             }
-            self.log("极核仪表按键 → " + control.title)
+            self.log(source + "按键 → " + control.title)
             self.pressOnQueue(control)
         }
     }
@@ -839,7 +854,7 @@ final class NativeReceiver {
                         else { self.zeeho.append(data, codec: codec, keyframe: keyframe) }
                     }
                     if configuration.ninebotAddress != nil || configuration.cfmotoProfile != nil ||
-                        configuration.motorcycleProfile == .cfmoto800MTX ||
+                        configuration.motorcycleProfile == .cfmoto800MTX || configuration.motorcycleProfile?.isSanfengCLC == true ||
                         (configuration.zeehoAddress != nil && configuration.zeehoProfile == .zeeho62) {
                         if self.lastInstrumentVideoAt != nil || keyframe {
                             if self.lastInstrumentVideoAt == nil || self.instrumentVideoStale {
@@ -995,3 +1010,4 @@ final class NativeReceiver {
     }
     private func log(_ message: String) { DispatchQueue.main.async { [weak self] in self?.onLog?(message) } }
 }
+

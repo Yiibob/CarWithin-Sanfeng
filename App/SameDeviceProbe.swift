@@ -57,9 +57,19 @@ final class SameDeviceProbe {
                 } else if self.expectsLocalControl && !self.controlVerified {
                     self.finish(CWL("CarPlay 控制连接尚未通过验证，请检查 Wi-Fi 后重试。"))
                 } else if self.expectsLocalControl {
-                    if #available(iOS 17, *) { return }
-                    self.finish(CWL("CarPlay 控制连接已通过验证，但 45 秒内未收到首帧。"))
+                    self.stage(CWL("CarPlay 控制连接已通过验证，仍在等待视频首帧。"))
                 }
+            }
+            // iOS 17+ can occasionally validate the control TCP connection without ever
+            // opening the video stream. The old code exempted those systems from the
+            // 45-second deadline and left the UI in "connecting" forever. Give a valid
+            // control session a little longer, then let the controller rebuild it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in
+                guard let self, self.active, self.generation == run, self.expectsLocalControl,
+                      !self.receivedVideo else { return }
+                self.finish(self.controlVerified
+                    ? CWL("CarPlay 控制连接已通过验证，但 90 秒内未收到视频首帧。")
+                    : CWL("CarPlay 会话 90 秒内未建立视频连接。"))
             }
         } catch { finish(CWL("本机传输失败：{1}", [String(describing: error.localizedDescription)])) }
     }

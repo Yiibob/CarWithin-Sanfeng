@@ -10,7 +10,17 @@ enum MotorcycleProfile: String, CaseIterable {
 
     case kove800XHard, voge250RR
     case benelli552X2024, benelli552X2024Test2, benelli552X2025, benelli552X2026
-    case zontes150D
+    case zontes150D, sanfengCLC450
+
+    // Separate native CarPlay UI zoom from the old video-scaling preferences.
+    static let sanfengCLCContentScaleKey = "sanfengCLCNativeContentScaleV3"
+    static let sanfengCLCNormalScale: CGFloat = 1.0
+    static let sanfengCLCEnlargedScale: CGFloat = 1.25
+    static var sanfengCLCSavedScale: CGFloat {
+        let stored = UserDefaults.standard.double(forKey: sanfengCLCContentScaleKey)
+        return stored >= 1.125 ? sanfengCLCEnlargedScale : sanfengCLCNormalScale
+    }
+    var isSanfengCLC: Bool { self == .sanfengCLC450 }
 
     enum Transport { case easyConn, yunmo, thinkerRide, shouqu, erya, kove24, kove450RRH264, kove800XEY }
     var transport: Transport {
@@ -30,6 +40,7 @@ enum MotorcycleProfile: String, CaseIterable {
             .benelli552X2024: "24款552x", .benelli552X2024Test2: "24款552x 测试2",
             .benelli552X2025: "25款552x", .benelli552X2026: "26款552x",
             .cfmoto700MT: "春风 700MT-ADV", .cfmoto800MT: "春风 800MT", .cfmoto800MTX: "春风 800MT-X", .cfmoto675SRR: "春风 675SRR",
+            .sanfengCLC450: "春风 CLC450 / 550CLC（三风专属）",
             .benelliTRK: "贝纳利 TRK 502/702/702X", .vogeDS800X: "无极 DS800X", .voge250RR: "无极 250RR", .zontes150D: "升仕 150D", .zontes368E: "升仕 368E",
             .zontes368G: "升仕 368G", .zontes703RR: "升仕 703RR", .qjSRT550: "钱江 SRT550",
             .kove625X: "凯越 625X", .moriniXCape1200: "摩托莫里尼 X-Cape 1200",
@@ -59,6 +70,7 @@ enum MotorcycleProfile: String, CaseIterable {
 
     var menuTitle: String { isExperimental ? title + CWL("（实验）") : title }
     var width: Int {
+        if self == .sanfengCLC450 { return 544 }
         if self == .zontes150D { return 800 }
         if [.benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026].contains(self) { return 800 }
         if self == .cfmoto800MTX { return 448 }
@@ -71,6 +83,7 @@ enum MotorcycleProfile: String, CaseIterable {
         case .kove450Rally: return 1280; case .kove800X: return 600; case .ns150la: return 896; case .ns150gx25: return 1600; default: return 1280 }
     }
     var height: Int {
+        if self == .sanfengCLC450 { return 512 }
         if self == .zontes150D { return 384 }
         if [.benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026].contains(self) { return 480 }
         if self == .cfmoto800MTX { return 736 }
@@ -119,6 +132,9 @@ enum MotorcycleProfile: String, CaseIterable {
         }
     }
     var instructions: String {
+        if self == .sanfengCLC450 {
+            return CWL("三风 CLC450 / 550CLC 专属档。保持原始 544×512 输出画布；先在 iPhone 系统设置加入仪表 Wi-Fi，再手动打开 CarWithin。若已开启仪表自动启动，App 会在前台探测仪表并尝试建立 CarPlay。首次连接与断线恢复仍需实车验证。")
+        }
         if self == .zontes150D { return CWL("加入升仕 150D 仪表 Wi-Fi，结束原厂投屏，打开互联页后启动 CarPlay。此实验档仍待实车确认出画。") }
         if self == .benelli552X2024 {
             return CWL("552X 24 款通用 PXC 配置，初始画布为 800×480，实际输出尺寸由仪表协商。若无法出画，请选择「24款552x 测试2」。先加入仪表 Wi-Fi 并打开互联页面，再启动 CarPlay。")
@@ -177,6 +193,12 @@ enum MotorcycleProfile: String, CaseIterable {
         return profile.pxcVariant == .easyConnLegacy ? nil : profile
     }
     var pxcProfile: CfmotoProfile {
+        if self == .sanfengCLC450 {
+            return .init(width: width, height: height, fps: 30, bitrate: 3_500_000,
+                         label: title, discoversEasyConn: true,
+                         pxcVariant: .sanfengCLC,
+                         retriesAfterDisconnect: true)
+        }
         if self == .zontes150D {
             return .init(width: width, height: height, fps: 30, bitrate: 3_500_000, label: title,
                          discoversEasyConn: true, pxcVariant: .zontes150D,
@@ -244,3 +266,4 @@ enum MotorcycleProfile: String, CaseIterable {
                      label: title, discoversEasyConn: true, pxcVariant: variant)
     }
 }
+

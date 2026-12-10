@@ -383,10 +383,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         case zontes150D = 60
         case cfmoto800MTX = 61
         case voge250RR = 62
+        case sanfengCLC450 = 63
         case carLinkDirect = 201
         case declaredProtocol = 202
         // Display order is independent of the persisted raw values above.
-        static let menuOrder: [Self] = [.browser, .carLife, .carLinkDirect, .airPlay, .ninebot43, .ninebot, .ninebotSeven, .tailing, .tailingSeven, .zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .zeehoAE6, .zeehoAE3, .cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto675SRR, .shouqu, .shouqu5, .shouqu5JPEG, .shouqu62, .ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150, .zongshenRT150E, .ufr150vvl, .zxmoto820r, .zxmoto25, .zxmoto26, .benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026, .benelliTRK, .vogeDS800X, .zontes150D, .zontes368E, .zontes368G, .zontes703RR, .qjSRT550, .kove625X, .moriniXCape1200, .kove450Rally, .kove800X, .kove650, .qjSaisai450, .qjSaisai600RS, .cfmoto500SR, .vogeSR150C, .voge250RR, .kove800XEasyConn, .kove800XTravel24, .kove450R, .kove450RR, .kove450RRHighPerf, .kove450RRManIsland2, .kove800XHard]
+        static let menuOrder: [Self] = [.browser, .carLife, .carLinkDirect, .airPlay, .ninebot43, .ninebot, .ninebotSeven, .tailing, .tailingSeven, .zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .zeehoAE6, .zeehoAE3, .cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto675SRR, .shouqu, .shouqu5, .shouqu5JPEG, .shouqu62, .ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150, .zongshenRT150E, .ufr150vvl, .zxmoto820r, .zxmoto25, .zxmoto26, .benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026, .benelliTRK, .vogeDS800X, .zontes150D, .zontes368E, .zontes368G, .zontes703RR, .qjSRT550, .kove625X, .moriniXCape1200, .kove450Rally, .kove800X, .kove650, .qjSaisai450, .qjSaisai600RS, .cfmoto500SR, .sanfengCLC450, .vogeSR150C, .voge250RR, .kove800XEasyConn, .kove800XTravel24, .kove450R, .kove450RR, .kove450RRHighPerf, .kove450RRManIsland2, .kove800XHard]
         var menuIndex: Int { Self.menuOrder.firstIndex(of: self)! }
         var isZXMoto: Bool { self == .zxmoto25 || self == .zxmoto26 }
         var zxmotoPresetAddress: String? {
@@ -450,6 +451,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             case .cfmoto800MT: return .cfmoto800MT
             case .cfmoto800MTX: return .cfmoto800MTX
             case .cfmoto675SRR: return .cfmoto675SRR
+            case .sanfengCLC450: return .sanfengCLC450
             case .benelli552X2024: return .benelli552X2024
             case .benelli552X2024Test2: return .benelli552X2024Test2
             case .benelli552X2025: return .benelli552X2025
@@ -587,6 +589,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     /// The session survives backgrounding through PiP or the silent keep-alive audio.
     private var canRunInBackground: Bool { keepAlive.isRunning || pictureInPicture.canKeepSessionInBackground }
     private let fullscreenButton = UIButton(type: .system)
+    private let sanfengCLCZoomButton = UIButton(type: .system)
     private let videoActions = UIStackView()
     private let passwordStatus = StatusLabel()
     private var videoHeight: NSLayoutConstraint!
@@ -1084,6 +1087,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         stack.addArrangedSubview(inlineVideoContainer)
         videoActions.addArrangedSubview(fullscreenButton)
         videoActions.addArrangedSubview(pictureInPictureButton)
+        videoActions.addArrangedSubview(sanfengCLCZoomButton)
         videoActions.axis = .horizontal; videoActions.distribution = .fillEqually; videoActions.spacing = 10
         fullscreenButton.configuration = .borderedProminent()
         fullscreenButton.setTitle(CWL("全屏显示"), for: .normal)
@@ -1093,6 +1097,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         pictureInPictureButton.setTitle(CWL("画中画"), for: .normal)
         pictureInPictureButton.setImage(UIImage(systemName: "pip.enter"), for: .normal)
         pictureInPictureButton.addTarget(self, action: #selector(startPictureInPicture), for: .touchUpInside)
+        sanfengCLCZoomButton.configuration = .bordered()
+        sanfengCLCZoomButton.addTarget(self, action: #selector(toggleSanfengCLCZoom), for: .touchUpInside)
+        sanfengCLCZoomButton.isHidden = true
+        updateSanfengCLCZoomButton()
         videoActions.isHidden = true
         fullscreenButton.isHidden = false; pictureInPictureButton.isHidden = false
         videoActions.tag = 8801
@@ -1350,8 +1358,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
         sameDevice.onLog = { [weak self] in self?.log($0) }
         sameDevice.onFinished = { [weak self] message in
-            self?.stop()
-            self?.statusLabel.text = message
+            guard let self else { return }
+            if self.running, !self.displayedVideo, self.modeControl.selectedSegmentIndex == 1,
+               self.autoRestarts < 2, UIApplication.shared.applicationState == .active {
+                self.requestRestart(reason: CWL("本机 CarPlay 启动未完成：{1}", [String(describing: message)]))
+            } else {
+                self.stop()
+                self.statusLabel.text = message
+            }
         }
         #if DEBUG
         // Clears screens recorded by automated tests with a simulated browser.
@@ -1473,9 +1487,16 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         if let profile = outputMode.motorcycleProfile {
             let baseIcon = ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM
             // 800MT-X 为 7 寸竖屏，将横屏语义的图标宽度按比例折算为竖屏物理宽，避免 CarPlay 按 15 寸竖屏缩小图标与字号。
-            let icon = profile == .cfmoto800MTX
-                ? max(100, min(400, Int((Double(baseIcon) * Double(profile.width) / Double(profile.height)).rounded())))
-                : baseIcon
+            let icon: Int
+            if profile.isSanfengCLC {
+                // 80% = unchanged physical size; 100% requests larger native CarPlay UI.
+                // Keep pixel dimensions, safe area and output compositor unchanged.
+                icon = max(100, min(400, Int((CGFloat(baseIcon) / MotorcycleProfile.sanfengCLCSavedScale).rounded())))
+            } else if profile == .cfmoto800MTX {
+                icon = max(100, min(400, Int((Double(baseIcon) * Double(profile.width) / Double(profile.height)).rounded())))
+            } else {
+                icon = baseIcon
+            }
             return DisplayPlan(width: profile.width, height: profile.height, fps: 30, codec: .h264, iconWidthMM: icon)
         }
         if let cfmoto = cfmotoProfile {
@@ -1914,6 +1935,36 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         guard fullscreenContainer != nil, UIDevice.current.userInterfaceIdiom == .pad else { return .all }
         return orientationControl.selectedSegmentIndex == 1 ? .portrait : .landscape
     }
+    private var sanfengCLCScale: CGFloat {
+        MotorcycleProfile.sanfengCLCSavedScale
+    }
+
+    private func updateSanfengCLCZoomButton() {
+        let enabled = outputMode.motorcycleProfile?.isSanfengCLC == true
+        sanfengCLCZoomButton.isHidden = !enabled
+        sanfengCLCZoomButton.setTitle(sanfengCLCScale < 1.125 ? CWL("内容缩放 100%") : CWL("内容缩放 80%"), for: .normal)
+        sanfengCLCZoomButton.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal)
+    }
+
+    private func setSanfengCLCScale(_ scale: CGFloat) {
+        guard outputMode.motorcycleProfile?.isSanfengCLC == true else { return }
+        let normalized = scale >= 1.125 ? MotorcycleProfile.sanfengCLCEnlargedScale : MotorcycleProfile.sanfengCLCNormalScale
+        guard normalized != sanfengCLCScale else { return }
+        UserDefaults.standard.set(Double(normalized), forKey: MotorcycleProfile.sanfengCLCContentScaleKey)
+        updateSanfengCLCZoomButton()
+        reloadVisibleSettings()
+        let percent = Int((normalized * 80).rounded())
+        // The native display metrics are negotiated at CarPlay session start. Restarting from a
+        // live settings page tears down the projection beneath that page and looks like a crash,
+        // so save the choice and let the rider restart explicitly when it is safe.
+        log("三风 CLC 内容缩放：\(percent)%（已保存；下次启动 CarPlay 生效，输出画布保持 544×512）")
+        if running { statusLabel.text = CWL("内容缩放已保存，停止并重新启动 CarPlay 后生效") }
+    }
+
+    @objc private func toggleSanfengCLCZoom() {
+        setSanfengCLCScale(sanfengCLCScale < 1.125 ? MotorcycleProfile.sanfengCLCEnlargedScale : MotorcycleProfile.sanfengCLCNormalScale)
+    }
+
     @objc private func showFullscreen() {
         guard displayedVideo, fullscreenContainer == nil else { return }
         view.endEditing(true)
@@ -3073,7 +3124,7 @@ extension ReceiverViewController {
             (CWL("九号"), [.ninebot43, .ninebot, .ninebotSeven]),
             (CWL("台铃"), [.tailing, .tailingSeven]),
             (CWL("极核"), [.zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .zeehoAE6, .zeehoAE3]),
-            (CWL("春风"), [.cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto675SRR, .cfmoto500SR]),
+            (CWL("春风"), [.cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto675SRR, .cfmoto500SR, .sanfengCLC450]),
             (CWL("首驱"), [.shouqu, .shouqu5, .shouqu5JPEG, .shouqu62]),
             (CWL("本田"), [.ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150]),
             (CWL("赛科龙"), [.zongshenRT150E]),
@@ -3087,7 +3138,8 @@ extension ReceiverViewController {
         ]
         headUnitOutput.groups = brands.map { ChoiceMenu.Group(title: $0.0, indices: $0.1.map(\.menuIndex)) }
 
-        let automaticStartEnabled = UserDefaults.standard.bool(forKey: "experimentalInstrumentAutoStart")
+        let automaticStartEnabled = UserDefaults.standard.object(forKey: "experimentalInstrumentAutoStart") as? Bool
+            ?? (outputMode.motorcycleProfile?.isSanfengCLC == true)
         for control in [instrumentAutoStartSwitch, connectionAutoStartSwitch] {
             control.isOn = automaticStartEnabled
             control.addTarget(self, action: #selector(instrumentAutoStartChanged(_:)), for: .valueChanged)
@@ -3480,6 +3532,13 @@ extension ReceiverViewController {
         saveMotorcycleAddress()
         motorcycleScanGeneration += 1; motorcycleScanner?.stop(); motorcycleScanner = nil
         loadMotorcycleAddress()
+        if outputMode.motorcycleProfile?.isSanfengCLC == true,
+           UserDefaults.standard.object(forKey: "experimentalInstrumentAutoStart") == nil {
+            instrumentAutoStartSwitch.setOn(true, animated: false)
+            connectionAutoStartSwitch.setOn(true, animated: false)
+            instrumentAutoStartChanged(instrumentAutoStartSwitch)
+        }
+        updateSanfengCLCZoomButton()
         if outputMode.isZXMoto {
             loadZXMotoSettings()
             updateZxMotoStatus(CWL("已选择 {1}", [outputMode.title]))
@@ -3488,6 +3547,8 @@ extension ReceiverViewController {
         refreshNetworkSummary()
         refreshVideoOutputSummary()
         updateVideoAspect()
+        updateSanfengCLCZoomButton()
+        ensureInstrumentAutoStartTimer()
         reloadVisibleSettings()
     }
     @objc private func audioSettingChanged() {
@@ -3770,9 +3831,17 @@ extension ReceiverViewController {
     fileprivate func displayPage() -> SettingsPageController {
         page(CWL("画面")) { [unowned self] in
             if let profile = outputMode.motorcycleProfile {
-                return [SettingsSection(profile.title, footer: profile.instructions, [.info(CWL("仪表画面"), profile.detail)]),
+                var sections = [SettingsSection(profile.title, footer: profile.instructions, [.info(CWL("仪表画面"), profile.detail)]),
                     viewAreaSection(),
                     SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])]
+                if profile.isSanfengCLC {
+                    sections.insert(SettingsSection(footer: CWL("80% 为原尺寸，100% 请求更大的 CarPlay 原生界面。设置会立即保存；为避免投屏突然中断，不再自动重启，请返回主页后手动停止并重新启动 CarPlay。"), [
+                        .action(CWL("内容缩放"), icon: ("text.magnifyingglass", .systemBlue), detail: { [unowned self] in
+                            "\(Int((self.sanfengCLCScale * 80).rounded()))%"
+                        }) { [unowned self] in self.toggleSanfengCLCZoom() }
+                    ]), at: 1)
+                }
+                return sections
             }
             if let cfmoto = cfmotoProfile {
                 let name = outputMode == .cfmoto5 ? CWL("春风 5 寸") : CWL("春风 6.2 寸")
@@ -4692,6 +4761,13 @@ extension ReceiverViewController {
                 return [SettingsSection(name, footer: CWL("先打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi，再启动 CarPlay。"), rows)]
             }
             return [SettingsSection(name, footer: CWL("先在 CarWithin 点“启动本机 CarPlay”。若仪表没出画，保持 CarWithin 运行，再去极核 APP 打开仪表投屏导航。仪表出画后立刻切回或划掉极核 APP。声音由 iPhone 或蓝牙输出。"), rows)]
+        case .sanfengCLC450:
+            return [SettingsSection(headUnitOutput.selectedTitle,
+                footer: CWL("三风专属档：原始输出画布固定为 544×512。加入仪表 Wi-Fi 后手动打开 CarWithin；若开启仪表自动启动，App 会在前台自动探测并尝试连接。车把上/下/SET 映射为上一项/下一项/选择，SET 长按映射 Siri；具体仪表按键码仍需实车日志确认。"), [
+                    .info(CWL("原始输出画布"), "544×512 · H.264 · 30 FPS"),
+                    .field(CWL("仪表 IP 地址"), motorcycleAddressField, placeholder: "留空自动取网关"),
+                    .note(motorcycleStatus)
+                ])]
         case .cfmoto5, .cfmoto62:
             return [SettingsSection(headUnitOutput.selectedTitle, footer: "iPhone 加入春风仪表 Wi-Fi 并开启仪表投屏，TCP 10920/10921/10922，探测 10930。留空 IP 时尝试同网段 .1，失败请填写实际仪表 IP。", [
                 .field(CWL("仪表 IP 地址"), cfmotoAddressField, placeholder: "留空尝试 .1"),
@@ -5416,3 +5492,4 @@ private final class InstrumentQRScannerViewController: UIViewController, DataSca
     }
 }
 #endif
+

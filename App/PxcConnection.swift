@@ -9,15 +9,15 @@ import Foundation
 /// 4. 10921 上仪表下发采集配置与开流请求，10920 上仪表用 114 逐帧"拉"裸 H.264。
 final class PxcConnection: @unchecked Sendable {
     enum Variant: Equatable {
-        case standard, ns150la, ns125la, ns150gx25, yilianTravel, qj600RS, ufr150vvl, easyConnLegacy, zontes150D, cfmoto800MTX, voge250RR
+        case standard, sanfengCLC, ns150la, ns125la, ns150gx25, yilianTravel, qj600RS, ufr150vvl, easyConnLegacy, zontes150D, cfmoto800MTX, voge250RR
 
         var packageName: String? { self == .ns125la || usesWakeProbe ? "com.sundirohonda.app" : nil }
         var reverseMediaPorts: (media: UInt16, video: UInt16) { self == .zontes150D ? (10711, 10710) : (10921, 10920) }
         var skipsEasyConnDiscovery: Bool { self == .ns150la || self == .ns150gx25 || self == .zontes150D || self == .cfmoto800MTX }
         var usesWakeProbe: Bool { self == .ns150la || self == .ns150gx25 }
         var respondsToEveryPull: Bool { self == .ns150la || self == .ns150gx25 || self == .zontes150D || self == .voge250RR }
-        /// CRCP 竖屏仪表自己不发控制心跳，10922 的任一通道静默约 7 秒就会被仪表复位。
-        var sendsControlHeartbeat: Bool { self == .cfmoto800MTX }
+        /// CRCP 竖屏与三风 CLC 仪表要求手机主动保活；10922 静默约 7 秒会连同视频通道一起被复位。
+        var sendsControlHeartbeat: Bool { self == .cfmoto800MTX || self == .sanfengCLC }
     }
 
     struct MediaSize: Equatable {
@@ -38,6 +38,7 @@ final class PxcConnection: @unchecked Sendable {
         static let nightMode: UInt32 = 0x10200
         static let phoneCapabilities: UInt32 = 0x10040
         static let querySpeed: UInt32 = 0x10690
+        static let buttonInput: UInt32 = 0x10350
         static let channelAuth: UInt32 = 0x103b0
         static let checkSN: UInt32 = 0x103e0
         static let serialResult: UInt32 = 0x201c0
@@ -79,6 +80,7 @@ final class PxcConnection: @unchecked Sendable {
     private let dashboard: String
     private let identityProvider: () throws -> TailingIdentity
     private let log: (String) -> Void
+    private let onInput: ((ZeehoInputEvent) -> Void)?
     private let heartbeatInterval: TimeInterval
 
     private let condition = NSCondition()
@@ -116,6 +118,7 @@ final class PxcConnection: @unchecked Sendable {
          acknowledgesInstrumentLog: Bool = false,
          packageOverride: String? = nil,
          heartbeatInterval: TimeInterval = 2.0,
+         onInput: ((ZeehoInputEvent) -> Void)? = nil,
          log: @escaping (String) -> Void) {
         self.heartbeatInterval = heartbeatInterval
         self.packageOverride = packageOverride
@@ -127,6 +130,7 @@ final class PxcConnection: @unchecked Sendable {
         self.phone = phone
         self.dashboard = dashboard
         self.identityProvider = identityProvider
+        self.onInput = onInput
         self.log = log
         #if canImport(OpenCfMotoCore)
         if variant == .easyConnLegacy {
@@ -199,7 +203,7 @@ final class PxcConnection: @unchecked Sendable {
         let requestedExtension = body.count >= 30 ? body[body.startIndex + 29] : 0
         let extensionFlag: UInt8?
         switch variant {
-        case .easyConnLegacy, .standard, .qj600RS, .ns150gx25, .ufr150vvl, .cfmoto800MTX, .voge250RR: extensionFlag = requestedExtension
+        case .easyConnLegacy, .standard, .sanfengCLC, .qj600RS, .ns150gx25, .ufr150vvl, .cfmoto800MTX, .voge250RR: extensionFlag = requestedExtension
         case .yilianTravel, .zontes150D: extensionFlag = nil
         case .ns150la: extensionFlag = nil
         case .ns125la: extensionFlag = requestedExtension == 0 ? nil : requestedExtension
@@ -211,7 +215,7 @@ final class PxcConnection: @unchecked Sendable {
             : MediaSize(width: width & ~1, height: evenHeight, fps: fps)
         let replyEncoder: UInt32
         switch variant {
-        case .easyConnLegacy, .standard, .qj600RS, .ns150gx25, .ufr150vvl, .cfmoto800MTX: replyEncoder = encoder == 0 ? 2 : encoder
+        case .easyConnLegacy, .standard, .sanfengCLC, .qj600RS, .ns150gx25, .ufr150vvl, .cfmoto800MTX: replyEncoder = encoder == 0 ? 2 : encoder
         case .ns150la, .ns125la: replyEncoder = 3
         case .zontes150D: replyEncoder = 2
         case .yilianTravel: replyEncoder = 0
@@ -538,7 +542,7 @@ final class PxcConnection: @unchecked Sendable {
             ]))
         case Command.syncTime where variant == .cfmoto800MTX:
             try travelClockReply(socket, request)
-        case Command.queryTime where variant == .ns125la || variant == .cfmoto800MTX || variant == .voge250RR:
+        case Command.queryTime where variant == .ns125la || variant == .cfmoto800MTX || variant == .voge250RR || variant == .sanfengCLC:
             log("\(dashboard) 仪表请求同步时间")
             try reply(socket, request, payload: try Self.queryTimeReply())
         case Command.heartbeat &+ 1 where variant == .voge250RR: break
@@ -560,12 +564,27 @@ final class PxcConnection: @unchecked Sendable {
         case Command.instrumentLog where acknowledgesInstrumentLog:
             try socket.write(TailingProtocol.control(request.command &+ 1, identifier: request.identifier))
             log("\(dashboard) 已确认仪表运行日志（0x00010781）")
+        case Command.buttonInput where onInput != nil:
+            if let button = ZeehoInputParsing.parseButton(request.payload) {
+                log(String(format: "\(dashboard) 车把按键 %@（0x%04X），事件 %@",
+                           ZeehoButtonCode.name(button.code), button.code,
+                           ZeehoKeyEventType.name(button.type)))
+                onInput?(.button(code: button.code, type: button.type))
+            } else {
+                let preview = request.payload.prefix(24).map { String(format: "%02X", $0) }.joined(separator: " ")
+                log("\(dashboard) 车把按键 0x10350 无法解析（\(request.payload.count) 字节）\(preview.isEmpty ? "" : " 数据=\(preview)")")
+            }
+            // EasyConn expects an empty 0x10351 acknowledgement or it may resend the key event.
+            try reply(socket, request, payload: Data())
         case 0x107a0 where variant == .ufr150vvl, 0x10630 where variant == .ufr150vvl:
             try reply(socket, request, payload: Data())
         default:
+            let payloadPreview = dashboard.contains("CLC450")
+                ? request.payload.prefix(16).map { String(format: "%02X", $0) }.joined(separator: " ") : ""
+            let payloadSuffix = payloadPreview.isEmpty ? "" : " 数据=\(payloadPreview)"
             log(String(format: "\(dashboard) 控制通道未命名命令 0x%08x（%d 字节）",
-                       request.command, request.payload.count))
-            if (variant == .ns125la || variant == .ns150gx25 || variant == .qj600RS || variant == .yilianTravel || variant == .cfmoto800MTX), Self.needsGenericAck(request.command) {
+                       request.command, request.payload.count) + payloadSuffix)
+            if (variant == .ns125la || variant == .ns150gx25 || variant == .qj600RS || variant == .yilianTravel || variant == .cfmoto800MTX || variant == .sanfengCLC), Self.needsGenericAck(request.command) {
                 try reply(socket, request, payload: Data())
                 log(String(format: "\(dashboard) → 已回 0x%08x", request.command &+ 1))
             }
@@ -636,7 +655,7 @@ final class PxcConnection: @unchecked Sendable {
             "encryptedHUID": signature.base64EncodedString(),
             "bluetoothName": "CarWithin",
             "supportH264IFrame": true,
-            "supportFunction": variant == .cfmoto800MTX ? 128 : (variant == .ns125la ? supportFunction : 0),
+            "supportFunction": variant == .cfmoto800MTX ? 128 : ((variant == .ns125la || variant == .sanfengCLC) ? supportFunction : 0),
             "appVersionFingerPrint": variant == .ns125la ? "1.0.0" : "carwithin"
         ]
         if variant == .cfmoto800MTX { replyObject["supportSyncCorrectTime"] = false }
@@ -657,6 +676,11 @@ final class PxcConnection: @unchecked Sendable {
             log("\(dashboard) 已回应仪表身份请求")
         } else {
             log("\(dashboard) 仪表型号=\(name) HUID=\(huid) channel=\(channel) flavor=\(flavor)，已回应本机 RSA 身份")
+            if variant == .sanfengCLC {
+                let supportHID = (object["supportHID"] as? NSNumber)?.boolValue ?? false
+                let supportScreenTouch = (object["supportScreenTouch"] as? NSNumber)?.boolValue ?? false
+                log("\(dashboard) 仪表输入能力：supportFunction=\(supportFunction)，supportHID=\(supportHID)，supportScreenTouch=\(supportScreenTouch)")
+            }
         }
     }
 
@@ -795,6 +819,19 @@ final class PxcConnection: @unchecked Sendable {
             pendingFrameRequests = variant.respondsToEveryPull ? pendingFrameRequests + 1 : 1
             condition.broadcast()
             condition.unlock()
+        case 0x20 where onInput != nil:
+            if let button = ZeehoInputParsing.parseButton(request.payload) {
+                log(String(format: "\(dashboard) 媒体通道车把按键 %@（0x%04X），事件 %@",
+                           ZeehoButtonCode.name(button.code), button.code,
+                           ZeehoKeyEventType.name(button.type)))
+                onInput?(.button(code: button.code, type: button.type))
+            } else if let touch = ZeehoInputParsing.parseTouch(request.payload) {
+                log("\(dashboard) 媒体通道触摸 x=\(touch.x) y=\(touch.y) slot=\(touch.slot) down=\(touch.down)")
+                onInput?(.touch(x: touch.x, y: touch.y, slot: touch.slot, down: touch.down))
+            } else {
+                let preview = request.payload.prefix(32).map { String(format: "%02X", $0) }.joined(separator: " ")
+                log("\(dashboard) 媒体通道输入 0x20 无法解析（\(request.payload.count) 字节） 数据=\(preview)")
+            }
         default:
             log(String(format: "\(dashboard) 媒体通道 TCP%d 未命名命令 %d（%d 字节）",
                        Int(port), Int(request.command), request.payload.count))
@@ -978,3 +1015,4 @@ final class PxcConnection: @unchecked Sendable {
         sockets.forEach { $0.close() }
     }
 }
+

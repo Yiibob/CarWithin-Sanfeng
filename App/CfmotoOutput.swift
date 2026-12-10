@@ -22,6 +22,8 @@ struct CfmotoProfile: Equatable {
     var pxcVariant: PxcConnection.Variant = .standard
     var acknowledgesInstrumentLog = false
     var requiresFreshVideoAfterCodecFailure = false
+    /// CLC profiles opt into the generic PXC retry loop only after real-device validation.
+    var retriesAfterDisconnect = false
     /// 覆盖探测/身份回包里的 packageName（部分亿连车机只认特定包名）。
     var packageOverride: String? = nil
 
@@ -57,12 +59,14 @@ final class CfmotoOutput {
 
     func start(localAddress: String, targetAddress: String, phone: TailingPhoneInfo, profile: CfmotoProfile,
                onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
+               onInput: ((ZeehoInputEvent) -> Void)? = nil,
                requestKeyframe: @escaping () -> Void, onGiveUp: (() -> Void)? = nil,
                onReconnected: ((String) -> Void)? = nil, testPattern: Bool = false) {
         stop()
         let next = Session(queue: queue, localAddress: localAddress, targetAddress: targetAddress,
                            phone: phone, profile: profile, testPattern: testPattern,
-                           onState: onState, onLog: onLog, requestKeyframe: requestKeyframe, onGiveUp: onGiveUp,
+                           onState: onState, onLog: onLog, onInput: onInput,
+                           requestKeyframe: requestKeyframe, onGiveUp: onGiveUp,
                            onReconnected: onReconnected)
         session = next
         next.start()
@@ -85,6 +89,7 @@ final class CfmotoOutput {
         let profile: CfmotoProfile
         let onState: (String) -> Void
         let onLog: (String) -> Void
+        let onInput: ((ZeehoInputEvent) -> Void)?
         let requestKeyframe: () -> Void
         let onGiveUp: (() -> Void)?
         let onReconnected: ((String) -> Void)?
@@ -128,6 +133,7 @@ final class CfmotoOutput {
 
         init(queue: DispatchQueue, localAddress: String, targetAddress: String, phone: TailingPhoneInfo,
              profile: CfmotoProfile, testPattern: Bool, onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
+             onInput: ((ZeehoInputEvent) -> Void)?,
              requestKeyframe: @escaping () -> Void, onGiveUp: (() -> Void)?,
              onReconnected: ((String) -> Void)?) {
             self.queue = queue
@@ -142,6 +148,7 @@ final class CfmotoOutput {
             self.effectiveBitrate = profile.bitrate
             self.onState = onState
             self.onLog = onLog
+            self.onInput = onInput
             self.requestKeyframe = requestKeyframe
             self.onGiveUp = onGiveUp
             self.onReconnected = onReconnected
@@ -198,7 +205,8 @@ final class CfmotoOutput {
                                              discoversEasyConn: profile.discoversEasyConn,
                                              variant: profile.pxcVariant,
                                              acknowledgesInstrumentLog: profile.acknowledgesInstrumentLog,
-                                             packageOverride: profile.packageOverride, log: onLog)
+                                             packageOverride: profile.packageOverride,
+                                             onInput: onInput, log: onLog)
                     guard installConnection(conn) else { break }
                     do {
                         try conn.start()
@@ -294,7 +302,7 @@ final class CfmotoOutput {
                         }
                     } catch {
                         if active {
-                            if profile.discoversEasyConn && !profile.pxcVariant.respondsToEveryPull && profile.pxcVariant != .easyConnLegacy && profile.pxcVariant != .cfmoto800MTX {
+                            if profile.discoversEasyConn && !profile.pxcVariant.respondsToEveryPull && profile.pxcVariant != .easyConnLegacy && profile.pxcVariant != .cfmoto800MTX && !profile.retriesAfterDisconnect {
                                 onLog("\(profile.label)输出失败：\(error.localizedDescription)")
                                 break
                             }
@@ -675,3 +683,4 @@ final class CfmotoOutput {
         }
     }
 }
+
