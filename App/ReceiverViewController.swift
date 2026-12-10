@@ -1953,9 +1953,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         UserDefaults.standard.set(Double(normalized), forKey: MotorcycleProfile.sanfengCLCContentScaleKey)
         updateSanfengCLCZoomButton()
         reloadVisibleSettings()
-        log("三风 CLC 内容缩放：\(Int((normalized * 80).rounded()))%（输出画布保持 544×512）")
-        // The native display metrics are negotiated at CarPlay session start.
-        if running { restartCarPlay(reason: CWL("应用 CarPlay 内容缩放")) }
+        let percent = Int((normalized * 80).rounded())
+        // The native display metrics are negotiated at CarPlay session start. Restarting from a
+        // live settings page tears down the projection beneath that page and looks like a crash,
+        // so save the choice and let the rider restart explicitly when it is safe.
+        log("三风 CLC 内容缩放：\(percent)%（已保存；下次启动 CarPlay 生效，输出画布保持 544×512）")
+        if running { statusLabel.text = CWL("内容缩放已保存，停止并重新启动 CarPlay 后生效") }
     }
 
     @objc private func toggleSanfengCLCZoom() {
@@ -3832,7 +3835,7 @@ extension ReceiverViewController {
                     viewAreaSection(),
                     SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])]
                 if profile.isSanfengCLC {
-                    sections.insert(SettingsSection(footer: CWL("80% 为原尺寸，100% 请求更大的 CarPlay 原生界面。保持输出画布和显示区域，切换时需重新建立 CarPlay 会话。请停车后操作。"), [
+                    sections.insert(SettingsSection(footer: CWL("80% 为原尺寸，100% 请求更大的 CarPlay 原生界面。设置会立即保存；为避免投屏突然中断，不再自动重启，请返回主页后手动停止并重新启动 CarPlay。"), [
                         .action(CWL("内容缩放"), icon: ("text.magnifyingglass", .systemBlue), detail: { [unowned self] in
                             "\(Int((self.sanfengCLCScale * 80).rounded()))%"
                         }) { [unowned self] in self.toggleSanfengCLCZoom() }
@@ -5489,3 +5492,4 @@ private final class InstrumentQRScannerViewController: UIViewController, DataSca
     }
 }
 #endif
+
